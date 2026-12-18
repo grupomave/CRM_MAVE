@@ -106,15 +106,20 @@ export async function loadDashboardData(
   const fromParam = params.from || from;
   const toParam = params.to || to;
 
-  let dealsQuery = supabase
-    .from("deals")
-    .select(
-      `id, title, value, status, stage_id, pipeline_id, organization_id, owner_id, updated_at, closed_at, created_at,
+  // Uma consulta NOVA por página: ver o aviso em fetchAllRows
+  const dealsPage = (f: number, t: number) => {
+    let q = supabase
+      .from("deals")
+      .select(
+        `id, title, value, status, stage_id, pipeline_id, organization_id, owner_id, updated_at, closed_at, created_at,
        organizations ( name ),
        profiles!deals_owner_id_fkey ( full_name )`,
-    );
-  if (pipelineId) dealsQuery = dealsQuery.eq("pipeline_id", pipelineId);
-  if (isVendedor && user) dealsQuery = dealsQuery.eq("owner_id", user.id);
+      );
+    if (pipelineId) q = q.eq("pipeline_id", pipelineId);
+    if (isVendedor && user) q = q.eq("owner_id", user.id);
+    // order("id") mantém a paginação estável (sem ordem, páginas paralelas podem repetir/pular linhas)
+    return q.order("id").range(f, t) as unknown as PromiseLike<{ data: RawDeal[] | null; error: unknown }>;
+  };
 
   const activitySelect =
     "id, subject, due_date, type, deal_id, deals ( title ), profiles!activities_owner_id_fkey ( full_name )";
@@ -171,11 +176,8 @@ export async function loadDashboardData(
       : Promise.resolve(null);
 
   const [rawDeals, todayRes, overdueRaw, { data: stages }, movementPair] = await Promise.all([
-    fetchAllRows<RawDeal>(
-      // order("id") mantém a paginação estável (sem ordem, páginas paralelas podem repetir/pular linhas)
-      (f, t) => dealsQuery.order("id").range(f, t) as unknown as PromiseLike<{ data: RawDeal[] | null; error: unknown }>,
-      { firstWave: 3 }, // a tabela já passa de 2.000 negócios: 3 páginas de uma vez
-    ),
+    // a tabela já passa de 2.000 negócios: 3 páginas de uma vez
+    fetchAllRows<RawDeal>(dealsPage, { firstWave: 3 }),
     todayActivitiesQuery,
     fetchAllRows<RawActivity>((f, t) => {
       let q = supabase

@@ -85,27 +85,33 @@ export default async function ReportsPage({
         .order("order_index")
     : { data: [] };
 
-  let dealsQuery = supabase
-    .from("deals")
-    .select(
-      `id, title, value, status, lost_reasons ( name ), stage_id, owner_id, source, expected_close_date, created_at, updated_at, closed_at, last_activity_at, profiles!deals_owner_id_fkey ( full_name ), organizations${segmentId !== "all" ? "!inner" : ""} ( name, state, segment_id, segments ( name ) )`,
-    );
-  if (segmentId !== "all") dealsQuery = dealsQuery.eq("organizations.segment_id", segmentId);
-  if (pipelineId) dealsQuery = dealsQuery.eq("pipeline_id", pipelineId);
-  if (ownerId !== "all") dealsQuery = dealsQuery.eq("owner_id", ownerId);
-
-  const deals = (await fetchAllRows((f, t) => dealsQuery.range(f, t))) as unknown as DealRow[];
+  // Uma consulta NOVA por página: ver o aviso em fetchAllRows
+  const dealsPage = (f: number, t: number) => {
+    let q = supabase
+      .from("deals")
+      .select(
+        `id, title, value, status, lost_reasons ( name ), stage_id, owner_id, source, expected_close_date, created_at, updated_at, closed_at, last_activity_at, profiles!deals_owner_id_fkey ( full_name ), organizations${segmentId !== "all" ? "!inner" : ""} ( name, state, segment_id, segments ( name ) )`,
+      );
+    if (segmentId !== "all") q = q.eq("organizations.segment_id", segmentId);
+    if (pipelineId) q = q.eq("pipeline_id", pipelineId);
+    if (ownerId !== "all") q = q.eq("owner_id", ownerId);
+    return q.order("id").range(f, t);
+  };
+  const deals = (await fetchAllRows(dealsPage)) as unknown as DealRow[];
 
   // --- Atividades no período (para "Atividades por vendedor") — não é
   // filtrado por funil/pipeline pois atividade não pertence a um pipeline.
-  let activitiesQuery = supabase
-    .from("activities")
-    .select("id, type, owner_id, done, due_date")
-    .not("due_date", "is", null)
-    .gte("due_date", from)
-    .lte("due_date", `${to}T23:59:59`);
-  if (ownerId !== "all") activitiesQuery = activitiesQuery.eq("owner_id", ownerId);
-  const activitiesInRange = await fetchAllRows((f, t) => activitiesQuery.range(f, t));
+  const activitiesPage = (f: number, t: number) => {
+    let q = supabase
+      .from("activities")
+      .select("id, type, owner_id, done, due_date")
+      .not("due_date", "is", null)
+      .gte("due_date", from)
+      .lte("due_date", `${to}T23:59:59`);
+    if (ownerId !== "all") q = q.eq("owner_id", ownerId);
+    return q.order("id").range(f, t);
+  };
+  const activitiesInRange = await fetchAllRows(activitiesPage);
 
   // --- Atividades atrasadas (estado "agora", não depende do período) ---
   let overdueQuery = supabase
@@ -119,11 +125,14 @@ export default async function ReportsPage({
   const { data: overdueActivities } = await overdueQuery;
 
   // --- Leads no período — tabela própria, sem relação com pipeline ---
-  let leadsQuery = supabase
-    .from("leads")
-    .select("id, source, status, created_at, converted_deal_id, owner_id, lead_sources ( name )");
-  if (ownerId !== "all") leadsQuery = leadsQuery.eq("owner_id", ownerId);
-  const allLeads = (await fetchAllRows((f, t) => leadsQuery.range(f, t))) as unknown as {
+  const leadsPage = (f: number, t: number) => {
+    let q = supabase
+      .from("leads")
+      .select("id, source, status, created_at, converted_deal_id, owner_id, lead_sources ( name )");
+    if (ownerId !== "all") q = q.eq("owner_id", ownerId);
+    return q.order("id").range(f, t);
+  };
+  const allLeads = (await fetchAllRows(leadsPage)) as unknown as {
     id: string;
     source: string | null;
     status: string;

@@ -6,6 +6,10 @@
 // As páginas são buscadas em "ondas" paralelas: a primeira onda tem `firstWave` páginas
 // (use 3+ em tabelas que se sabe passarem de 2.000 linhas) e as seguintes `wave` páginas.
 // Para ao encontrar uma página incompleta, então tabelas pequenas continuam em 1 consulta.
+//
+// ATENÇÃO: queryPage precisa montar uma consulta NOVA a cada chamada. O .range() do supabase-js
+// altera a própria consulta; reaproveitar o mesmo objeto faz todas as páginas da onda pedirem o
+// último intervalo, e as primeiras linhas somem sem erro nenhum.
 export async function fetchAllRows<T>(
   queryPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
   options: { pageSize?: number; firstWave?: number; wave?: number } = {},
